@@ -10,8 +10,9 @@ The official migration guide (https://docs.gtk.org/gtk4/migrating-3to4.html) map
 
 Current workarounds we're aware of:
 
-Polling `XQueryKeymap` (what we use now — works but inelegant)
-X11 passive key grabs on root window via `XGrabKey` (haven't tried yet)
+Polling `XQueryKeymap` — works but wastes CPU on every poll cycle
+X11 passive key grabs on root window via `XGrabKey` — **implemented and working** in the main lenzu crate (see below)
+
 Are there any GTK4-native solutions for receiving key events on override_redirect / focusless windows? Am I missing a controller, or is there a way to forward X11 events into GTK4's event system?
 
 ---
@@ -100,3 +101,25 @@ Since you are aiming for a **Dual-Backend (X11 + Wayland)** design:
 
 * **For X11:** Transition away from the broken GTK4 key controllers entirely and implement an **`XGrabKey` passive grab loop** via Rust. It will drop your CPU overhead down to absolute zero compared to your current polling strategy.
 * **For Wayland:** You will be bypassing GTK keys entirely anyway by routing through the **ASHPD / XDG Desktop Portal** hotkey triggers, meaning the loss of `GtkEventControllerKey` functionality won't block your modern Linux build path.
+
+---
+
+### Follow-up: Implementation Status (2026-06-22)
+
+The `XGrabKey` approach has been successfully implemented in the production `lenzu` crate ([`main.rs`](https://github.com/CodeMonkeyNinja/lenzu/blob/trunk/lenzu/src/main.rs)):
+
+- **Passive grabs registered** for ESC, Shift+ESC, Shift+H, Shift+Tab on the X11 root window, with NumLock/CapsLock lock-modifier variants (4 combos × 4 lock states = 16 total `XGrabKey` calls).
+
+- **Event polling** replaces `XQueryKeymap` — `poll_key_events()` drains `x11rb::Event::KeyPress(KeyPressEvent)` from the connection buffer each 16ms tick, with no round-trip overhead.
+
+- **Rising-edge + debounce** — 200ms debounce prevents auto-repeat double-trigger while maintaining responsive feel.
+
+- **Shift detection** uses the `state` field of `KeyPressEvent` directly (`KeyButMask::SHIFT`) rather than the coarse pointer-mask fallback.
+
+The implementation compiles against `gtk-rs 0.18` (GTK3) since the main crate is still on the terminal GTK3 binding, but the same technique works identically with `gtk4-rs` / `gdk4-x11` — the `x11rb` connection is independent of GDK.
+
+**Key insight validated:** By opening our own `RustConnection` (via x11rb), we bypass GDK's event system entirely for hotkeys. The passive grabs deliver KeyPress events to our connection even though the GTK/GTK4 window never receives focus. No GDK API or GTK controller was harmed.
+
+**Relevant docs:**
+- [lenzu-desktop-issues.md](lenzu/lenzu-desktop-issues) — main crate blocker analysis
+- [prototypes-desktop-issues.md](prototypes/prototypes-desktop-issues) — prototype cross-reference and workaround table

@@ -75,6 +75,7 @@ for all its GTK members. Key workarounds documented in
 | `connect_draw` → raw Cairo | `WidgetExt::snapshot()` with `gtk::Snapshot` |
 | `pangocairo::show_layout()` moved | `pangocairo::functions::show_layout()` |
 | `gdk::keys::constants` private | `gdk::Key::Escape` directly |
+| `EventControllerKey` no-op on focusless windows | X11 passive key grabs (`XGrabKey`) via x11rb — replace GTK event controller entirely; events polled from x11rb connection buffer with 200ms debounce |
 
 A test crate is on the `feat/gtk4-upgrade-test` branch at
 [`prototypes/x11-gtk-lens-test`](https://github.com/HidekiAI/lenzu-prototypes/tree/trunk/prototypes/x11-gtk-lens-test) for prototyping the main lenzu crate's migration. *(was `gtk4-lens-test` — renamed)*
@@ -94,7 +95,7 @@ Would require rewriting the GTK3-specific patterns in main.rs:
 |---|---|
 | `Window::new(Toplevel)` | `ApplicationWindow` or `Window` + `Application` pattern |
 | `Screen::rgba_visual()`, `set_visual()` | `gtk4::WidgetExt` handles transparency differently |
-| `connect_key_press_event` → `Propagation` | `EventControllerKey` instead of signal per-widget ⚠ **Behavior change — GTK4 regression:** GTK3's `connect_key_press_event` dispatched X11 key events regardless of focus. GTK4's `EventControllerKey` requires compositor focus. Our `override_redirect` lens window never gets focus, so key events silently stop working. Same X11, same window — only GTK version changed. The migration guide does not document this. |
+| `connect_key_press_event` → `Propagation` | `EventControllerKey` instead of signal per-widget ⚠ **Behavior change — GTK4 regression:** GTK3's `connect_key_press_event` dispatched X11 key events regardless of focus. GTK4's `EventControllerKey` requires compositor focus. Our `override_redirect` lens window never gets focus, so key events silently stop working. Same X11, same window — only GTK version changed. The migration guide does not document this. **Workaround (implemented):** X11 passive key grabs via x11rb (`XGrabKey`) replace GTK's event controller entirely — see [`GTK-Migrations.md`](GTK-Migrations) for details. |
 | `connect_draw` → `cairo::Context` | `WidgetExt::snapshot()` with `gtk::Snapshot` (no raw Cairo) |
 | `input_shape_combine_region()` | GTK4 `WidgetExt::set_size_request()` + compositor-only |
 | `gdk::Display::default_seat()` | Different seat/pointer API |
