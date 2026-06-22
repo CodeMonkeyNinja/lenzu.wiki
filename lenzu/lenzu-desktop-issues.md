@@ -3,6 +3,8 @@
 **Scope:** Main `lenzu` crate. Prototype-specific findings in
 [`prototypes-desktop-issues.md`](prototypes-desktop-issues).
 
+Official GTK3→4 migration guide: <https://docs.gtk.org/gtk4/migrating-3to4.html>
+
 ---
 
 ## 1. Current State
@@ -163,4 +165,4 @@ on the `feat/gtk4-upgrade-test` branch to port the main lenzu crate.
 
 ---
 
-*See also: `docs/planning.md`, `docs/technical-design.phase4-predetect.md`*
+*See also: [`planning`](planning), [`technical-design.phase4-predetect`](technical-design.phase4-predetect)*

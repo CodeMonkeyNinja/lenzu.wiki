@@ -3,11 +3,13 @@
 **Scope:** `lenzu-prototypes` workspace investigations into GTK3→4 migration,
 transparent overlay windows, X11 pointer tracking, and related desktop issues.
 
-**Counterpart:** `docs/lenzu-desktop-issues.md` (main repo perspective)
+**Counterpart:** [`lenzu-desktop-issues.md`](lenzu-desktop-issues) (main repo perspective)
 
 ---
 
 ## 1. GTK3→GTK4 Migration — Complete
+
+Official migration guide: <https://docs.gtk.org/gtk4/migrating-3to4.html>
 
 **Status as of 2026-06-21:** All GTK3 workspace members have been ported to GTK4
 (gtk4-rs 0.11.x / glib 0.22.x). The workspace is now fully GTK4.
@@ -475,7 +477,6 @@ next to the `window_anim.queue_draw()` call.
 
 ---
 
-*This document lives in `lenzu/docs/` alongside
-[`lenzu-desktop-issues.md`](lenzu-desktop-issues). Prototype source code
-referenced here is at
+*See also [`lenzu-desktop-issues.md`](lenzu-desktop-issues) (main crate perspective).
+Prototype source code referenced here is at
 [github.com/HidekiAI/lenzu-prototypes](https://github.com/HidekiAI/lenzu-prototypes).*
