@@ -1,7 +1,7 @@
 # GTK-rs Dependency Analysis — Upgrade Blockers
 
 **Scope:** Main `lenzu` crate. Prototype-specific findings in
-[`prototypes-desktop-issues.md`](prototypes/prototypes-desktop-issues).
+[`prototypes-desktop-issues.md`](prototypes-desktop-issues).
 
 ---
 
@@ -59,7 +59,7 @@ is impossible without breaking the build.
 
 The lenzu-prototypes workspace has completed a GTK3→GTK4 migration (gtk4-rs 0.11.x)
 for all its GTK members. Key workarounds documented in
-[prototypes-desktop-issues.md](prototypes/prototypes-desktop-issues) §1:
+[prototypes-desktop-issues.md](prototypes-desktop-issues) §1:
 
 | Problem | Workaround |
 |---------|------------|

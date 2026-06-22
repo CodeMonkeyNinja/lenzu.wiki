@@ -476,6 +476,6 @@ next to the `window_anim.queue_draw()` call.
 ---
 
 *This document lives in `lenzu/docs/` alongside
-[`lenzu-desktop-issues.md`](lenzu/lenzu-desktop-issues). Prototype source code
+[`lenzu-desktop-issues.md`](lenzu-desktop-issues). Prototype source code
 referenced here is at
 [github.com/HidekiAI/lenzu-prototypes](https://github.com/HidekiAI/lenzu-prototypes).*

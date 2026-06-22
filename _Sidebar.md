@@ -5,36 +5,35 @@
 ### User docs
 - [[Configuration-Reference]]
 - [[Troubleshooting]]
-- [[lenzu/release-procedure]]
+- [[release-procedure]]
 
 ### Technical design
-- [[lenzu/technical-design]]
-- [[lenzu/technical-design.lens-window]]
-- [[lenzu/technical-design.OCR]]
-- [[lenzu/technical-design.manga-ocr]]
-- [[lenzu/technical-design.sarashina]]
-- [[lenzu/technical-design.phase4-predetect]]
-- [[lenzu/technical-design.cancel-inflight]]
+- [[technical-design]]
+- [[technical-design.lens-window]]
+- [[technical-design.OCR]]
+- [[technical-design.manga-ocr]]
+- [[technical-design.sarashina]]
+- [[technical-design.phase4-predetect]]
+- [[technical-design.cancel-inflight]]
 
 ### Desktop issues
-- [[lenzu/lenzu-desktop-issues]]
-- [[prototypes/prototypes-desktop-issues]]
+- [[lenzu-desktop-issues]]
+- [[prototypes-desktop-issues]]
 
 ### Evaluations
-- [[lenzu/model-evaluation]]
-- [[lenzu/scores]]
+- [[model-evaluation]]
+- [[scores]]
 
 ### Planning & history
-- [[lenzu/planning]]
-- [[lenzu/planning-ollama-to-llamacpp]]
-- [[lenzu/planning-codemonkeyninja-extraction]]
-- [[lenzu/session-log-2026-04-14]]
-- [[lenzu/todo-usability]]
-- [[lenzu/PR-4-WorkOrder]]
+- [[planning]]
+- [[planning-ollama-to-llamacpp]]
+- [[planning-codemonkeyninja-extraction]]
+- [[session-log-2026-04-14]]
+- [[todo-usability]]
+- [[PR-4-WorkOrder]]
 
 ### Development
-- [[lenzu/grpc_and_effect]]
-- [[lenzu/sequence-flow]]
+- [[grpc_and_effect]]
 
 ### Prototypes reference
-- [[prototypes/prototypes-reference]]
+- [[prototypes-reference]]
