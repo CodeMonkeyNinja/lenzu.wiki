@@ -94,7 +94,7 @@ Would require rewriting the GTK3-specific patterns in main.rs:
 |---|---|
 | `Window::new(Toplevel)` | `ApplicationWindow` or `Window` + `Application` pattern |
 | `Screen::rgba_visual()`, `set_visual()` | `gtk4::WidgetExt` handles transparency differently |
-| `connect_key_press_event` → `Propagation` | `EventControllerKey` instead of signal per-widget |
+| `connect_key_press_event` → `Propagation` | `EventControllerKey` instead of signal per-widget ⚠ **Behavior change — GTK4 regression:** GTK3's `connect_key_press_event` dispatched X11 key events regardless of focus. GTK4's `EventControllerKey` requires compositor focus. Our `override_redirect` lens window never gets focus, so key events silently stop working. Same X11, same window — only GTK version changed. The migration guide does not document this. |
 | `connect_draw` → `cairo::Context` | `WidgetExt::snapshot()` with `gtk::Snapshot` (no raw Cairo) |
 | `input_shape_combine_region()` | GTK4 `WidgetExt::set_size_request()` + compositor-only |
 | `gdk::Display::default_seat()` | Different seat/pointer API |
