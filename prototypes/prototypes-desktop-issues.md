@@ -43,6 +43,31 @@ Official migration guide: <https://docs.gtk.org/gtk4/migrating-3to4.html>
 | `configure_window` API: x11rb 0.13 `ClientMessageEvent::new()` | Takes 4 args (format, window, atom, ClientMessageData), not 8 |
 | `KeyButMask::BUTTON_1` renamed | Use `KeyButMask::BUTTON1` (no underscore) |
 
+### Official Guide Cross-Reference
+
+The [official GTK3→4 migration guide](https://docs.gtk.org/gtk4/migrating-3to4.html)
+covers many of the issues above. This table maps each problem to the official
+recommendation and notes where our workaround aligns or diverges.
+
+| Problem | Official guide says | Our workaround | Alignment |
+|---------|--------------------|----------------|-----------|
+| `gdk::Screen::default()` removed | "Replaced by GdkDisplay" — but GdkDisplay has no root-window pointer equivalent | x11rb `query_pointer()` on root window | ✅ Guide acknowledges X11-specific APIs need Xlib fallback |
+| `gdk_window_move()` / `surface.move_to()` removed | "If you need to manually control position... use Xlib APIs" | x11rb `configure_window()` | ✅ Matches official recommendation |
+| `input_shape_combine_region()` renamed | "`gdk_surface_input_shape_combine_region()` renamed to `gdk_surface_set_input_region()`" | `surface.set_input_region(Some(&region))` | ✅ We use the renamed API directly |
+| `set_keep_above(true)` removed | Removed as X11-specific — "use backend APIs or set EWMH properties yourself" | x11rb `_NET_WM_STATE` ClientMessage | ✅ Matches official recommendation |
+| Transparent background | "Set `rgba(255,255,255,0)` via CSS" (for simple cases) | Cairo `set_source_rgba(0,0,0,0)` + `Operator::Source` | ⚠ CSS covers simple cases; Cairo path needed for custom drawing |
+| `gtk_widget_set_app_paintable()` removed | "Set background color via CSS instead" | CSS + Cairo RGBA clear | ✅ Aligned |
+| Event signals removed | Full mapping table: `::key-press-event` → `GtkEventControllerKey`, `::motion-notify-event` → `GtkEventControllerMotion`, etc. | `EventControllerKey`, `EventControllerMotion` | ✅ Matches guide exactly |
+| `GdkWindow` → `GdkSurface` | "Renamed. Use `GdkToplevel`/`GdkPopup` interfaces." | `window.surface()` → `surface.downcast::<X11Surface>()` | ✅ Aligned |
+| `gtk_main()` / `gtk_main_iteration()` removed | "Use GtkApplication or iterate GMainLoop directly" | GtkApplication pattern | ✅ Aligned |
+| `GtkContainer::add()` / `remove()` removed | "Use container-specific APIs: `gtk_box_append()`, `gtk_grid_attach()`" | `gtk_box_prepend()` / `gtk_box_append()` | ✅ Matches guide |
+| `gdk_pixbuf_get_from_window()` removed | "Use backend-specific APIs" | X11 `GetImage` (ZPixmap) | ✅ Matches official recommendation |
+| Global/root coordinate APIs removed | "Not all backends support them — use surface-relative equivalents" | x11rb for global coordinates | ✅ Guide confirms this is the correct fallback |
+| `gtk_widget_destroy()` removed | "Use `gtk_window_destroy()` for toplevels; container-specific remove for children" | `gtk_window_destroy()` | ✅ Aligned |
+| `GdkVisual` / non-RGBA visuals removed | "GTK4 always uses RGBA visuals; `GdkVisual` object removed" | Not applicable — GTK4 handles this automatically | ✅ No workaround needed |
+| `gdk_device_grab()` / `gdk_seat_grab()` removed | "Use `GdkPopup:autohide` or `GtkWindow:modal`" | Not applicable — we use `override_redirect` + x11rb for lens capture | ✅ Different use case |
+| Coordinate APIs changed from `int` to `double` | "Update `int*` params to `double*`" | Not hit in our code | ✅ Transparent change |
+
 ### X11 Window Management Architecture
 
 Both lens prototypes use this pattern for X11-specific features:

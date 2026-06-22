@@ -5,6 +5,9 @@
 
 Official GTK3→4 migration guide: <https://docs.gtk.org/gtk4/migrating-3to4.html>
 
+For a full cross-reference of each issue against the official guide's recommendations,
+see [`prototypes-desktop-issues.md` § Official Guide Cross-Reference](prototypes-desktop-issues).
+
 ---
 
 ## 1. Current State
