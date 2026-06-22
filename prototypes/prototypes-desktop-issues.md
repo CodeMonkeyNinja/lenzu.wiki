@@ -29,7 +29,7 @@ Official migration guide: <https://docs.gtk.org/gtk4/migrating-3to4.html>
 | `surface.input_shape_combine_region()` not exposed | Use `surface.set_input_region(Some(&region))` with empty `Region` |
 | `window.set_keep_above(true)` removed | Use x11rb `_NET_WM_STATE` ClientMessage **only for WM-managed windows**; with `override_redirect=1` use `ConfigureWindowAux::stack_mode(StackMode::ABOVE)` directly |
 | GTK3 `WindowType::Popup` (free `override_redirect`) has no GTK4 equivalent | Call `change_window_attributes(xid, ChangeWindowAttributesAux::new().override_redirect(1u32))` via x11rb **before** `present()`; this is required or WMs silently reject `configure_window(-10000,-10000)` and the window stays visible |
-| `EventControllerKey` only fires when window has WM focus; `override_redirect` windows never get WM focus | Poll keyboard state with `conn.query_keymap()` in the 16ms timer; track `{key}_was_down` booleans for rising-edge detection |
+| `EventControllerKey` only fires when window has WM focus; GTK3's `connect_key_press_event` had no such restriction because it dispatched directly to widget XID without a focus gate | Poll keyboard state with `conn.query_keymap()` in the 16ms timer; track `{key}_was_down` booleans for rising-edge detection |
 | `gdk::keys::constants` module is private | Use `gdk::Key::Escape` directly |
 | `pangocairo::show_layout()` not at crate root | Use `pangocairo::functions::show_layout()` |
 | `gdk_pixbuf::CairoContextExt` not at crate root | Use `gdk_pixbuf::prelude::*` and call `cr.set_source_pixbuf()` as trait method |
@@ -57,7 +57,7 @@ recommendation and notes where our workaround aligns or diverges.
 | `set_keep_above(true)` removed | Removed as X11-specific — "use backend APIs or set EWMH properties yourself" | x11rb `_NET_WM_STATE` ClientMessage | ✅ Matches official recommendation |
 | Transparent background | "Set `rgba(255,255,255,0)` via CSS" (for simple cases) | Cairo `set_source_rgba(0,0,0,0)` + `Operator::Source` | ⚠ CSS covers simple cases; Cairo path needed for custom drawing |
 | `gtk_widget_set_app_paintable()` removed | "Set background color via CSS instead" | CSS + Cairo RGBA clear | ✅ Aligned |
-| Event signals removed | Full mapping table: `::key-press-event` → `GtkEventControllerKey`, `::motion-notify-event` → `GtkEventControllerMotion`, etc. | `EventControllerKey`, `EventControllerMotion` | ✅ Matches guide exactly |
+| Event signals removed; focusless windows no longer receive key events | Full mapping table: `::key-press-event` → `GtkEventControllerKey`, etc. **Not mentioned:** GTK3 forwarded X11 key events to widget signal handlers regardless of focus (via `gtk_main_do_event()`). GTK4's event controllers only fire when the surface has compositor focus — `override_redirect` windows never get it. | `query_keymap()` polling in 16ms timer | ⚠ API matches guide; **behavior change undocumented** — `GtkEventControllerKey` silently does nothing on focusless windows |
 | `GdkWindow` → `GdkSurface` | "Renamed. Use `GdkToplevel`/`GdkPopup` interfaces." | `window.surface()` → `surface.downcast::<X11Surface>()` | ✅ Aligned |
 | `gtk_main()` / `gtk_main_iteration()` removed | "Use GtkApplication or iterate GMainLoop directly" | GtkApplication pattern | ✅ Aligned |
 | `GtkContainer::add()` / `remove()` removed | "Use container-specific APIs: `gtk_box_append()`, `gtk_grid_attach()`" | `gtk_box_prepend()` / `gtk_box_append()` | ✅ Matches guide |
