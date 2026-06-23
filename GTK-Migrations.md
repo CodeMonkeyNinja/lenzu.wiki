@@ -453,8 +453,35 @@ This is the same reason `XGrabKey` works for key combos: the X server routes `Ke
 
 ---
 
-### Known Open Issue — Lens occasionally "stuck" visible (2026-06-22)
+### Known Open Issue — Lens occasionally "stuck" visible → FIXED (2026-06-22)
 
-**Symptom:** After OCR completes, the lens window sometimes does not hide until the user toggles Shift.  
-**Root cause:** Not yet identified. Likely a race between the `last_capture` elapsed timer (which keeps the lens visible for `result_display_secs` after a capture) and `shift_held` going false before the display window expires.  Does not regress from `XGrabButton`.  
-**Workaround:** Toggle Shift to force the 16ms timer to re-evaluate `show_lens`.
+**Symptom:** After OCR completes, the lens window sometimes does not hide until the user toggles Shift.
+
+**Root cause (identified):** `last_capture` is set at **click time** (before the 400ms screenshot sleep), not when the result is ready to display.  The `show_lens` condition is:
+
+```
+show_lens = shift_held || is_loading || (last_capture.elapsed() < result_display_secs)
+```
+
+When OCR is fast (e.g. local manga-ocr finishes in 1–2 seconds), `is_loading` goes false quickly but `last_capture.elapsed() < 5s` is still true — the display window started from the click, not from when the result arrived.  The user releases Shift expecting the lens to close, but `show_lens` stays true for up to `result_display_secs - OCR_time` more seconds.
+
+Felt intermittent because it only "sticks" when OCR is faster than `result_display_secs`.  Slow OCR (>5s) hides immediately on completion; fast OCR hides only after the full 5-second window from the click.  Toggling Shift "fixed" it because by the time the user pressed and released Shift, 5+ seconds had elapsed.
+
+**Fix:** Reset `last_capture = Instant::now()` inside the `glib::spawn_future_local` receiver when a **final** (non-preview) result arrives — both `Ok` and `Err` paths.  Display window now starts from result-ready time, not click time.
+
+```diff
+ Ok((results, meta)) => {
+     if !meta.preview {
+         s.is_loading = false;
++        s.last_capture = Instant::now(); // display window starts from result-ready
+     }
+     // ...
+ }
+ Err(e) => {
+     s.is_loading = false;
++    s.last_capture = Instant::now(); // also reset on error so error msg stays visible
+     // ...
+ }
+```
+
+**Debounce interaction:** `last_capture` is also used for the 1-second new-capture debounce.  Resetting on result-arrival is safe — debounce becomes "1s since last result shown" instead of "1s since click", which is equally correct.
