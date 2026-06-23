@@ -453,35 +453,17 @@ This is the same reason `XGrabKey` works for key combos: the X server routes `Ke
 
 ---
 
-### Known Open Issue — Lens occasionally "stuck" visible → FIXED (2026-06-22)
+### Known Open Bug — Lens does not hide after OCR completes (tracked post-merge)
 
-**Symptom:** After OCR completes, the lens window sometimes does not hide until the user toggles Shift.
+**Symptom:** After OCR completes and the user releases Shift, the lens window stays visible indefinitely.  Toggling Shift (press+release) does not reliably dismiss it.
 
-**Root cause (identified):** `last_capture` is set at **click time** (before the 400ms screenshot sleep), not when the result is ready to display.  The `show_lens` condition is:
+**Partial fix attempted (2026-06-22, commit `c6826f3`):** Reset `last_capture = Instant::now()` in the rx receiver on final (non-preview) results so the `result_display_secs` window starts from result-ready time rather than click time.  This was logically correct but did **not** fully resolve the symptom — lens still remains after OCR.
 
-```
-show_lens = shift_held || is_loading || (last_capture.elapsed() < result_display_secs)
-```
+**Root cause: not yet fully identified.**  Candidates:
+- `is_loading` stuck `true` in some code path (e.g. enrichment timeout, preview-only result with no final follow-up, async task panic dropping `tx` without sending)
+- `shift_held` erroneously true from `query_pointer` in some X11 state
+- `show_lens` condition evaluated but window move not flushed
 
-When OCR is fast (e.g. local manga-ocr finishes in 1–2 seconds), `is_loading` goes false quickly but `last_capture.elapsed() < 5s` is still true — the display window started from the click, not from when the result arrived.  The user releases Shift expecting the lens to close, but `show_lens` stays true for up to `result_display_secs - OCR_time` more seconds.
+**To investigate:** Add logging of all three `show_lens` components (`shift_held`, `is_loading`, `last_capture.elapsed()`) in the timer to identify which flag is keeping it true when the lens should be hidden.
 
-Felt intermittent because it only "sticks" when OCR is faster than `result_display_secs`.  Slow OCR (>5s) hides immediately on completion; fast OCR hides only after the full 5-second window from the click.  Toggling Shift "fixed" it because by the time the user pressed and released Shift, 5+ seconds had elapsed.
-
-**Fix:** Reset `last_capture = Instant::now()` inside the `glib::spawn_future_local` receiver when a **final** (non-preview) result arrives — both `Ok` and `Err` paths.  Display window now starts from result-ready time, not click time.
-
-```diff
- Ok((results, meta)) => {
-     if !meta.preview {
-         s.is_loading = false;
-+        s.last_capture = Instant::now(); // display window starts from result-ready
-     }
-     // ...
- }
- Err(e) => {
-     s.is_loading = false;
-+    s.last_capture = Instant::now(); // also reset on error so error msg stays visible
-     // ...
- }
-```
-
-**Debounce interaction:** `last_capture` is also used for the 1-second new-capture debounce.  Resetting on result-arrival is safe — debounce becomes "1s since last result shown" instead of "1s since click", which is equally correct.
+**Status:** Deferred — to be filed as a proper bug after `feat/gtk4-upgrade-test` merges to trunk.
