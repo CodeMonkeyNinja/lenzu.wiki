@@ -1,6 +1,10 @@
 # HUD Effect-TS Migration Scope
 
 > Reference implementation: [sudoku-TS effect-ts patterns catalog](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md)
+>
+> The patterns catalog documents every Effect-TS feature used in sudoku-TS with
+> worked examples, Rust analogues, and the rationale for choosing Effect over
+> plain TypeScript. Each section below links directly to the relevant catalog entry.
 
 This document scopes a migration of `lenzu_server` (the Electron HUD overlay) to
 the Effect-TS architectural style established in sudoku-TS. It maps every current
@@ -30,6 +34,11 @@ is added → every `if` chain must be updated by hand with no compile-time
 exhaustiveness check.
 
 **Fix: `Schema` + tagged union**
+
+> **sudoku-TS refs:**
+> - [Schema — Single-Declaration Validation + Type Inference](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#schema--single-declaration-validation--type-inference-packagesshardsrcschemas) — `Schema.decodeUnknown` as the typed boundary; `CellValueSchema`, `CoordSchema`
+> - [Discriminated Unions with Schema.TaggedUnion](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#discriminated-unions-with-schematagged-union) — exact pattern for `MoveSchema` (`PlaceNumber | Erase | Quit`); `UdpMessage` mirrors this with `message | shutdown | position`
+> - [Compile-Time Guarantees](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#compile-time-guarantees) — the guarantee table: "Missing a case in a switch → Tagged union, exhaustive matching"
 
 Exact analog of `KeyEvent` / `MoveSchema` from sudoku-TS:
 
@@ -71,6 +80,10 @@ The callback is push-based and fires synchronously inside the socket event loop.
 renderer is busy or the window is not yet ready, messages are silently dropped.
 
 **Fix: `Queue` as push→pull bridge**
+
+> **sudoku-TS ref:**
+> - [Queue + Raw Stdin](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#queue--raw-stdin-packagesclientsrcuiinputts) — `makeReadKey()`: `process.stdin.on('data', ...)` writes to `Queue.unbounded<KeyEvent>` via `Queue.unsafeOffer`; `Queue.take` is the pull side. UDP socket replacing stdin is a structural 1:1 swap.
+> - [How `yield*` Works](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#how-yield-works-the-key-to-effect-ts) — why `Queue.take` suspends the generator instead of blocking the thread: the runtime calls `.next()` only when the queue has an item.
 
 Exact analog of the `stdin onData → Queue.unbounded → readKey` pattern from
 sudoku-TS input.ts:
@@ -117,6 +130,11 @@ A typo in `hud_config.json` is indistinguishable from a missing file. The spread
 JSON file creates a ghost property rather than a validation error.
 
 **Fix: `Schema` + `Effect` config loader**
+
+> **sudoku-TS refs:**
+> - [Schema — Single-Declaration Validation](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#schema--single-declaration-validation--type-inference-packagesshardsrcschemas) — `Schema.Struct` with piped refinements (`Schema.between`, `Schema.positive`) for constrained numeric fields
+> - [Effect.catchTag / Effect.catchAll](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#effectcatchtag--effectcatchall-packageserversrcroutes) — `Effect.catchTag("ParseError", ...)` vs `Effect.catchAll` at the call site; same two-tier pattern used in game-routes.ts for 400 vs 500 separation
+> - [Error Handling Philosophy](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#error-handling-philosophy--like-rust-resultt-e-never-throw) — "Error handlers sit at the top, never in the middle": `FileNotFound` is caught at the call site; `ParseError` propagates up
 
 ```typescript
 const HudConfigSchema = Schema.Struct({
@@ -175,6 +193,10 @@ unsafe, and state transitions are invisible to the type system.
 
 **Fix: `Ref` / `SynchronizedRef`**
 
+> **sudoku-TS refs:**
+> - [SynchronizedRef / HashMap](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#synchronizedref--hashmap-packageserversrcservicesgame-storets) — `SynchronizedRef.make`, `.get`, `.update` with an atomic callback; the TOCTOU warning in the Error Handling section applies directly to `mainWindow` null-checks interleaved with IPC sends
+> - [Immutability](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#immutability-the-bedrock-fp-pattern) — every field `readonly`, every transition returns a new object; `RendererState` follows the same `ClientState` pattern from state.ts
+
 ```typescript
 // main.ts services
 interface HudWindowService {
@@ -216,6 +238,9 @@ window.hudAPI.getConfig().then((initialCfg) => {
 
 **Fix: `Effect.runPromise` at the single program edge**
 
+> **sudoku-TS ref:**
+> - [Error Handling Philosophy](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#error-handling-philosophy--like-rust-resultt-e-never-throw) — Rule 2: "Error handlers sit at the top, never in the middle." `init().catch(console.error)` is a middle-layer catch masquerading as a top-level one. The single `Effect.runPromise` at `main.ts` bottom is the correct boundary — see main.ts composition in sudoku-TS.
+
 ```typescript
 // renderer/app.ts — single entry point, all errors surface here
 Effect.runPromise(
@@ -241,6 +266,10 @@ Typo on a spread key introduces a ghost property — no compile error.
 
 **Fix: `Struct.evolve`** — exact same motivation as sudoku-TS state.ts:
 
+> **sudoku-TS refs:**
+> - [Struct.update / Struct.evolve](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#structupdate--structevolve) — the `messsage` typo example is the canonical illustration; `RendererState` spread updates are the same bug class
+> - [Migration: what we changed from](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#migration-what-we-changed-from-and-why-its-tempting-not-to) — the "10:1 signal-to-noise" argument for why spread is tempting and why `Struct.evolve` is still worth it
+
 ```typescript
 return Struct.evolve(state, { posIndex: () => newPos })
 // Struct.evolve(state, { posIndx: () => newPos })
@@ -258,9 +287,10 @@ subtitleText.style.color = cfg.text_color;
 subtitleBox.style.background = text ? `rgba(...)` : "transparent";
 ```
 Pure expression — no side effects that need tracking, no error surface, no
-concurrency. Native JS is the right tool here. Same rule as `hasNoConflicts`
-in sudoku-TS: if it's a pure expression with no testability requirement,
-native wins.
+concurrency. Native JS is the right tool here.
+
+> **sudoku-TS ref:**
+> - [When Native JS Is More Elegant Than effect-ts](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#when-native-js-is-more-elegant-than-effect-ts) — the `hasNoConflicts` example and the decision table ("Use native JS" vs "Use effect-ts"). DOM `textContent` and `style` assignments are pure synchronous expressions with no error surface — they sit firmly in the "native wins" column.
 
 **CSS animations** — `slideIn` / `fadeOut` keyframes. No Effect involved.
 
@@ -270,6 +300,10 @@ with tests. No change needed.
 ---
 
 ## Proposed service boundaries
+
+> **sudoku-TS ref:**
+> - [Layer / Tag DI](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#layer--tag-di-packageserversrcservices) — `GameStore` Tag + `GameStoreLive` Layer is the template; `HudWindow` and `UdpSocket` follow the same `Context.GenericTag → Layer.fromEffect` pattern. "Swapping implementations for tests is one line — replace the Live Layer with a Test Layer."
+> - [Effect.gen](https://github.com/HidekiAI/sudoku-TS/blob/trunk/docs/effect-ts-patterns.md#effectgen-all-packages) — `MessageDispatch` is written as `Effect.gen(function* () { ... })`, the same style as `createGame` in game-service.ts
 
 ```
 main.ts (program edge)
