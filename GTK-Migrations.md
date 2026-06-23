@@ -387,6 +387,29 @@ If your prototype has the same symptom, find the matching "Before" and apply the
 
 ---
 
+### Why XGrabButton actually consumes the event (not client-side filtering)
+
+**Common misconception:** GTK has an event chain (`Propagation::Stop`, `event.set_handled()`) — maybe using one of those would prevent the browser from seeing the click.
+
+**Why that cannot work:** Those are client-side filters.  By the time any GTK callback runs, the X server has already placed the `ButtonPress` event in the browser's connection queue.  GTK stopping propagation only prevents GTK's own widget tree from processing the event further — the browser's X11 window already has it and will act on it regardless.
+
+**How `XGrabButton` actually works — routing, not filtering:**
+
+`XGrabButton` registers a *passive grab* with the X server itself.  When the specified button+modifier combo is pressed, the X server:
+
+1. Detects the hardware event
+2. Checks: does any client hold a passive grab for this combo on the root window?
+3. If yes → enters **active grab mode** and places the `ButtonPress` in **only that client's event queue** (our x11rb connection)
+4. Every other client's queue — including the browser's — receives **nothing**
+
+The routing decision happens once, inside the server, before any client is involved.  There is no "chain" and there is nothing to "pass down".  The event simply never arrives at the browser.
+
+This is the same reason `XGrabKey` works for key combos: the X server routes `KeyPress` for `Shift+ESC` to our connection and nowhere else — the browser never sees it either.
+
+**`GrabMode::ASYNC` is the non-freezing flag:**  Without it (`GrabMode::SYNC`), the X server would freeze all pointer events for every client until we called `AllowEvents`.  `ASYNC` means the server continues delivering events to other clients normally; it just re-routes our grab combo to us.  Use `ASYNC` for both `pointer_mode` and `keyboard_mode` in `grab_button`.
+
+---
+
 ### Patch 3 — Shift+Click forwarded to browser (opens new tab)
 
 **Symptom:** Shift+clicking Japanese text in the browser causes the browser to open a new tab/window while Lenzu also fires OCR — double-action, confusing UX.  
