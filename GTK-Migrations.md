@@ -106,19 +106,27 @@ Since you are aiming for a **Dual-Backend (X11 + Wayland)** design:
 
 ### Follow-up: Implementation Status (2026-06-22)
 
-The `XGrabKey` approach has been successfully implemented in the production `lenzu` crate ([`main.rs`](https://github.com/CodeMonkeyNinja/lenzu/blob/trunk/lenzu/src/main.rs)):
+The main `lenzu` crate has been fully migrated to GTK4 (`gtk4-rs` 0.8 / `gdk4-x11` 0.8) on branch `feat/gtk4-upgrade-test`.  All GTK3 lens idioms have been replaced.
+
+#### XGrabKey (keyboard combos)
 
 - **Passive grabs registered** for ESC, Shift+ESC, Shift+H, Shift+Tab on the X11 root window, with NumLock/CapsLock lock-modifier variants (4 combos × 4 lock states = 16 total `XGrabKey` calls).
+- **Event polling** replaces `XQueryKeymap` — `poll_x11_events()` drains `x11rb::Event::KeyPress` from the connection buffer each 16ms tick, with no round-trip overhead.
+- **Rising-edge + debounce** — 200ms debounce prevents auto-repeat double-trigger.
+- **Shift detection** uses the `state` field of `KeyPressEvent` directly (`KeyButMask::SHIFT`).
 
-- **Event polling** replaces `XQueryKeymap` — `poll_key_events()` drains `x11rb::Event::KeyPress(KeyPressEvent)` from the connection buffer each 16ms tick, with no round-trip overhead.
+#### XGrabButton (Shift+Click consumed by Lenzu)
 
-- **Rising-edge + debounce** — 200ms debounce prevents auto-repeat double-trigger while maintaining responsive feel.
+- **Problem encountered:** With the lens window click-through (empty input region), `Shift+Button1` passed straight through to the browser, opening a new tab/window while Lenzu simultaneously triggered OCR — confusing and wrong.
+- **Solution:** Add `XGrabButton` passive grabs for `Shift+Button1` and `Ctrl+Shift+Button1` on the root window, registered alongside `XGrabKey` in `setup_key_grabs()`.  Same 4 lock-modifier combinations per button, 8 total `XGrabButton` calls.
+- **Event routing:** `Event::ButtonPress` events are drained in the same `poll_x11_events()` call that drains `Event::KeyPress`.  `is_shift_click` and `force_remote` are now derived from the button events, not from the `query_pointer` mask.
+- **`GrabMode::ASYNC`** is critical — non-freezing: the X server does not pause event delivery for other windows while our grab is active.  The browser simply never receives `Shift+Button1`.
 
-- **Shift detection** uses the `state` field of `KeyPressEvent` directly (`KeyButMask::SHIFT`) rather than the coarse pointer-mask fallback.
+**Key insight validated:** By opening our own `RustConnection` (via x11rb), we bypass GDK's event system entirely for both hotkeys and the capture trigger.  The passive grabs deliver events to our connection even though the GTK4 window never receives focus.
 
-The implementation compiles against `gtk-rs 0.18` (GTK3) since the main crate is still on the terminal GTK3 binding, but the same technique works identically with `gtk4-rs` / `gdk4-x11` — the `x11rb` connection is independent of GDK.
+#### Known issue: lens occasionally "stuck" visible (2026-06-22)
 
-**Key insight validated:** By opening our own `RustConnection` (via x11rb), we bypass GDK's event system entirely for hotkeys. The passive grabs deliver KeyPress events to our connection even though the GTK/GTK4 window never receives focus. No GDK API or GTK controller was harmed.
+After OCR completes, the lens window sometimes remains visible (on-screen) until the user toggles the Shift key.  Root cause not yet identified — likely a race between the `last_capture` timer and the `shift_held` state from `query_pointer` during the post-capture display window.  The `XGrabButton` fix did not regress this (it was present before).  Workaround: toggle Shift to dismiss.
 
 ---
 
@@ -138,6 +146,8 @@ The workspace members in `lenzu-prototypes` were ported from GTK3 0.18.2→GTK4 
 | `window.set_keep_above(true)` removed | Use x11rb `_NET_WM_STATE` ClientMessage **only for WM-managed windows**; with `override_redirect=1` use `ConfigureWindowAux::stack_mode(StackMode::ABOVE)` directly |
 | GTK3 `WindowType::Popup` (free `override_redirect`) has no GTK4 equivalent | Call `change_window_attributes(xid, ChangeWindowAttributesAux::new().override_redirect(1u32))` via x11rb **before** `present()`; required or WMs silently reject `configure_window(-10000,-10000)` |
 | **GTK4 regression:** `EventControllerKey` only fires when window has WM focus. GTK3's `connect_key_press_event` dispatched X11 key events directly to the widget's XID without a focus gate. Same X11 server, same window, same `override_redirect` — only GTK version changed. | X11 passive key grabs (`XGrabKey`) on root window via x11rb — replaces GTK event controller entirely. Events delivered to our connection buffer; polled in 16ms timer with rising-edge + 200ms debounce. Zero round-trip overhead vs `query_keymap` polling. |
+| `Shift+Button1` click-through to browser — even with click-through input region, `Shift+Button1` reaches the window under the lens (e.g. browser opens a new tab). Old GTK3 code detected `is_shift_click` from `query_pointer` mask, never preventing delivery. | X11 passive button grabs (`XGrabButton`) on root window — same pattern as `XGrabKey`. Registered for `Shift+Button1` and `Ctrl+Shift+Button1` (8 calls, 4 lock-modifier variants each). `GrabMode::ASYNC` = non-freezing. Browser never receives `Shift+Button1`. `ButtonPress` events drained in same 16ms poll loop as `KeyPress`. |
+| **GTK4 lens always visible** — `configure_window(-10000,-10000)` silently rejected by WM because GTK4 `ApplicationWindow` is WM-managed (no `override_redirect`). In GTK3, `WindowType::Popup` auto-set `override_redirect=True`. | Call `change_window_attributes(xid, ChangeWindowAttributesAux::new().override_redirect(1u32))` via x11rb **after `realize()`, before `present()`**. XID not valid until `realize()` creates the surface. |
 | `gdk::keys::constants` module is private | Use `gdk::Key::Escape` directly |
 | `pangocairo::show_layout()` not at crate root | Use `pangocairo::functions::show_layout()` |
 | `gdk_pixbuf::CairoContextExt` not at crate root | Use `gdk_pixbuf::prelude::*` and call `cr.set_source_pixbuf()` as trait method |
@@ -190,9 +200,9 @@ The main `lenzu` crate's GTK usage is confined to a single file (`lenzu/src/main
 | `pangocairo::show_layout()` | Still works in 0.22 (unchanged) |
 | `gtk::events_pending()` / `main_iteration()` | Replaced by async/event-loop patterns |
 
-### Key Combo Architecture (Invariant 5)
+### Key Combo + Button Capture Architecture (Invariants 5 + 2)
 
-**Constraint:** ESC, Shift+ESC, Shift+H, Shift+Tab must be detectable without the lens window having keyboard focus.
+**Constraint:** ESC, Shift+ESC, Shift+H, Shift+Tab must be detectable without the lens window having keyboard focus, AND `Shift+Button1` / `Ctrl+Shift+Button1` must be consumed by Lenzu — not forwarded to the browser.
 
 **Why GTK event controllers cannot satisfy this:**
 - `override_redirect` windows never receive WM focus
@@ -207,20 +217,69 @@ The main `lenzu` crate's GTK usage is confined to a single file (`lenzu/src/main
 |-------|----------|--------|
 | GTK3 original | `connect_key_press_event` on `Window` — worked because GTK3 had no focus gate | ✅ Works |
 | Initial GTK4 workaround | `XQueryKeymap` polling via x11rb in 16ms timer — works but burns CPU on every poll cycle | ✅ Works, replaced |
-| Final (current) | X11 passive key grabs (`XGrabKey`) on root window — event-driven, zero idle CPU | ✅ Implemented |
+| Final key combos | X11 passive key grabs (`XGrabKey`) on root window — event-driven, zero idle CPU | ✅ Implemented |
+| Final button capture | X11 passive button grabs (`XGrabButton`) on root window — `Shift+Button1` consumed, browser never sees it | ✅ Implemented |
 
 Standard Linux/evdev X11 keycodes used (stable across keyboard layouts): ESC=`9`, H=`43`, TAB=`23`.
+
+**Grab registration (both key and button, all lock variants):**
+
+```rust
+let lock_bits: [u16; 4] = [0, u16::from(ModMask::LOCK), u16::from(ModMask::M2),
+    u16::from(ModMask::LOCK) | u16::from(ModMask::M2)];
+let shift_bits = u16::from(ModMask::SHIFT);
+let ctrl_bits  = u16::from(ModMask::CONTROL);
+
+for &lock in &lock_bits {
+    // Keys
+    conn.grab_key(false, root, ModMask::from(lock),              KEYCODE_ESC, ASYNC, ASYNC);
+    conn.grab_key(false, root, ModMask::from(shift_bits | lock), KEYCODE_ESC, ASYNC, ASYNC);
+    conn.grab_key(false, root, ModMask::from(shift_bits | lock), KEYCODE_H,   ASYNC, ASYNC);
+    conn.grab_key(false, root, ModMask::from(shift_bits | lock), KEYCODE_TAB, ASYNC, ASYNC);
+    // Buttons — Shift+Button1 consumed (not forwarded to browser)
+    conn.grab_button(false, root, BUTTON_PRESS|BUTTON_RELEASE, ASYNC, ASYNC, NONE, NONE,
+        ButtonIndex::M1, ModMask::from(shift_bits | lock));
+    // Ctrl+Shift+Button1 — force-remote OCR path
+    conn.grab_button(false, root, BUTTON_PRESS|BUTTON_RELEASE, ASYNC, ASYNC, NONE, NONE,
+        ButtonIndex::M1, ModMask::from(ctrl_bits | shift_bits | lock));
+}
+conn.flush();
+```
+
+**Event polling (single drain loop handles keys and buttons):**
+
+```rust
+fn poll_x11_events() -> (Vec<(u8, u16)>, Vec<(u8, u16)>) {
+    // Returns (key_events, btn_events)
+    // key: (keycode, state)   btn: (button_number, state)
+    loop {
+        match conn.poll_for_event() {
+            Ok(Some(Event::KeyPress(ke)))    => key_events.push((ke.detail, ke.state.bits())),
+            Ok(Some(Event::ButtonPress(be))) => btn_events.push((be.detail, be.state.bits())),
+            Ok(None) => break,
+            _ => break,
+        }
+    }
+}
+```
+
+`is_shift_click = btn_events.iter().any(|(btn, state)| btn == 1 && (state & SHIFT) != 0)`  
+`force_remote   = btn_events.iter().any(|(btn, state)| btn == 1 && (state & SHIFT) != 0 && (state & CTRL) != 0)`
+
+**Why not `query_pointer` mask for `is_shift_click`?** The mask reflects physical button state — it is `true` for the entire duration the button is held (every 16ms tick), not just on the press edge.  Using it as the OCR trigger would fire repeatedly.  The `ButtonPress` event fires exactly once per click.
 
 ### Summary: GTK3 vs GTK4 Mechanism per Invariant
 
 | Invariant | GTK3 mechanism | GTK4 mechanism |
 |-----------|---------------|----------------|
-| WM bypass (override_redirect) | `WindowType::Popup` auto-sets it | `change_window_attributes(xid, override_redirect=1)` via x11rb, before `present()` |
-| Click-through (empty input region) | `input_shape_combine_region(None)` | `surface.set_input_region(Some(&empty_region))` |
+| WM bypass (override_redirect) | `WindowType::Popup` auto-sets it | `change_window_attributes(xid, override_redirect=1)` via x11rb, **after `realize()`, before `present()`** |
+| Click-through (base state) | `input_shape_combine_region(None)` | `surface.set_input_region(Some(&empty_region))` |
+| Shift+Button1 consumed by Lenzu | N/A in GTK3 (OCR worked despite browser also seeing click) | `XGrabButton` passive grab on root window — browser never sees `Shift+Button1` |
 | Never unmap (hide off-screen) | `move_window(-10000,-10000)` + `conn.flush()` | Same |
-| Pointer state (shift/button detection) | `query_pointer` polled in 16ms timer | Same |
+| Pointer state (shift/position) | `query_pointer` polled in 16ms timer | Same — `query_pointer` still used for shift-held detection and cursor position |
+| Shift+Click trigger | `is_shift_click` from `query_pointer` mask (BUTTON1 bit) | `ButtonPress` event from `XGrabButton` passive grab — event-driven, fires once per click |
 | Key combos (ESC/H/Tab) | GDK root event filter or `query_keymap` | X11 passive key grabs (`XGrabKey`), polled from x11rb connection |
-| Init order | Set hints → `show()` | `realize()` → set attrs → `present()` |
+| Init order | Set hints → `show()` | `realize()` → `set_window_state()` → `input_shape_clickthrough()` → `present()` |
 
 ### Architectural Decisions
 
@@ -236,6 +295,9 @@ Standard Linux/evdev X11 keycodes used (stable across keyboard layouts): ESC=`9`
 | 2026-06-21 | SCIM stderr noise identified | Cosmetic only; GTK4 GDK X11 auto-forks `scim-launcher -f x11`; suppress via `2>/dev/null` |
 | 2026-06-21 | Workspace dual-glib fix | Pinned `gdk-pixbuf` to 0.18 in GTK3 members; added `cargo test --workspace` CI |
 | 2026-06-22 | query_keymap replaced with X11 passive key grabs | XGrabKey delivers events with zero round-trip overhead; 16 grabs registered (4 combos × 4 lock states) |
+| 2026-06-22 | Main lenzu crate migrated from GTK3 to GTK4 | `feat/gtk4-upgrade-test` branch; `override_redirect` + `XGrabKey` + `XGrabButton` pattern established; see §Before/After Patches below |
+| 2026-06-22 | Shift+Button1 consumed via XGrabButton passive grab | Browser was receiving Shift+Click (opened new tab); XGrabButton on root window prevents delivery entirely; `is_shift_click` now event-driven (ButtonPress), not mask-based (query_pointer) |
+| 2026-06-22 | query_pointer mask no longer used for is_shift_click | Mask fires every 16ms while button held — caused multi-trigger. ButtonPress event fires exactly once per click. |
 
 ### Workspace Dependency Graph (Post-Migration)
 
@@ -249,3 +311,127 @@ lenzu-prototypes workspace (all GTK4)
 ```
 
 All members share the same glib/gdk-pixbuf/pango generation (0.22.x), eliminating the dual-glib state. GTK3 0.18.2 is no longer a dependency in any workspace member. `gdk4-wayland` and `gdk4-win32` are deps of `gtk_gdk_test` only, pinned to 0.11.x.
+
+---
+
+## Before/After Patches — GTK3→GTK4 Migration Reference
+
+These diffs are extracted from `feat/gtk4-upgrade-test` in the main `lenzu` crate.  
+If your prototype has the same symptom, find the matching "Before" and apply the "After" pattern.
+
+---
+
+### Patch 1 — Lens always visible after GTK4 migration
+
+**Symptom:** Lens window never hides; always on-screen regardless of Shift state.  
+**Root cause:** GTK4 `ApplicationWindow` is WM-managed. `configure_window(-10000,-10000)` is silently rejected by the WM because WMs ignore off-screen ConfigureRequests for managed windows.  GTK3's `WindowType::Popup` set `override_redirect=True` automatically; GTK4 has no equivalent.
+
+```diff
+-// GTK3: WindowType::Popup auto-set override_redirect; WM never managed the window
+-let window = gtk::Window::new(gtk::WindowType::Popup);
++// GTK4: must set override_redirect explicitly via x11rb BEFORE present()
+
++fn set_window_state(window: &gtk4::ApplicationWindow) {
++    let conn = match x11_conn() { Some(c) => c, None => return };
++    let surface = window.surface().unwrap();
++    let xid = surface.downcast::<gdk4_x11::X11Surface>().unwrap().xid() as u32;
++    let _ = WINDOW_XID.set(xid);
++    // override_redirect=1 bypasses WM; configure_window(-10000,-10000) is now honored
++    let cwa = ChangeWindowAttributesAux::new().override_redirect(1u32);
++    let _ = conn.change_window_attributes(xid, &cwa);
++    let aux = ConfigureWindowAux::new().x(-10000).y(-10000).stack_mode(StackMode::ABOVE);
++    let _ = conn.configure_window(xid, &aux);
++    let _ = conn.flush();
++}
+
+-window.show();
++// Init order: realize() → set_window_state() → input_shape_clickthrough() → present()
++gtk4::prelude::WidgetExt::realize(&window);  // creates XID without mapping
++set_window_state(&window);
++input_shape_clickthrough(&window);
++window.present();
+```
+
+---
+
+### Patch 2 — key combo detection broken (EventControllerKey silent failure)
+
+**Symptom:** ESC, Shift+H, Shift+Tab do nothing after user focuses another window.  
+**Root cause:** GTK4 `EventControllerKey` requires compositor keyboard focus. `override_redirect` windows never receive focus. Events arrive in X11 but GTK4's controller never fires them.
+
+```diff
+-// GTK3: connect_key_press_event dispatched X11 events regardless of focus
+-window.connect_key_press_event(move |_, event| {
+-    if event.keyval() == gdk::keys::constants::Escape { ... }
+-    Inhibit(false)
+-});
+
++// GTK4: passive X11 key grabs on root window — event-driven, zero idle CPU
++fn setup_key_grabs() -> bool {
++    let conn = match x11_conn() { Some(c) => c, None => return false };
++    let root = match root_window() { Some(r) => r, None => return false };
++    let lock_bits: [u16; 4] = [0, LOCK, MOD2, LOCK|MOD2];
++    let shift_bits = u16::from(ModMask::SHIFT);
++    for &lock in &lock_bits {
++        conn.grab_key(false, root, ModMask::from(lock),              KEYCODE_ESC, ASYNC, ASYNC);
++        conn.grab_key(false, root, ModMask::from(shift_bits | lock), KEYCODE_ESC, ASYNC, ASYNC);
++        conn.grab_key(false, root, ModMask::from(shift_bits | lock), KEYCODE_H,   ASYNC, ASYNC);
++        conn.grab_key(false, root, ModMask::from(shift_bits | lock), KEYCODE_TAB, ASYNC, ASYNC);
++    }
++    conn.flush();
++    true
++}
++// Called from init_x11() on first X11 connection.
++// poll_x11_events() drains Event::KeyPress in 16ms timer with rising-edge + 200ms debounce.
+```
+
+---
+
+### Patch 3 — Shift+Click forwarded to browser (opens new tab)
+
+**Symptom:** Shift+clicking Japanese text in the browser causes the browser to open a new tab/window while Lenzu also fires OCR — double-action, confusing UX.  
+**Root cause:** The lens has an empty input region (click-through), so `Shift+Button1` passes straight through to the browser. `query_pointer` mask detected `is_shift_click` but couldn't prevent delivery.
+
+```diff
+-// Before: is_shift_click from query_pointer mask — fires every 16ms while held,
+-// cannot consume the event (browser already received it)
+-let btn1_bits = KeyButMask::BUTTON1.bits();
+-let is_shift_click = (mask & shift_bits) != 0 && (mask & btn1_bits) != 0;
+-let force_remote = is_shift_click && (mask & ctrl_bits) != 0;
+
++// After: XGrabButton passive grab — browser never receives Shift+Button1
++// Added to setup_key_grabs() alongside XGrabKey calls:
++for &lock in &lock_bits {
++    // Shift+Button1 — consumed by Lenzu
++    conn.grab_button(false, root, BUTTON_PRESS|BUTTON_RELEASE, ASYNC, ASYNC, NONE, NONE,
++        ButtonIndex::M1, ModMask::from(shift_bits | lock));
++    // Ctrl+Shift+Button1 — force-remote OCR
++    conn.grab_button(false, root, BUTTON_PRESS|BUTTON_RELEASE, ASYNC, ASYNC, NONE, NONE,
++        ButtonIndex::M1, ModMask::from(ctrl_bits | shift_bits | lock));
++}
++conn.flush();
+
+-// poll_key_events() only drained KeyPress
+-fn poll_key_events() -> Vec<(u8, u16)> { ... }
++// poll_x11_events() drains both KeyPress and ButtonPress from same connection
++fn poll_x11_events() -> (Vec<(u8, u16)>, Vec<(u8, u16)>) { ... }
+
+-let key_events = poll_key_events();
++let (key_events, btn_events) = poll_x11_events();
+
++// After key combo block — derive from button events, not mask
++let is_shift_click = btn_events.iter().any(|&(btn, state)| {
++    btn == 1 && (state & shift_bits) != 0
++});
++let force_remote = btn_events.iter().any(|&(btn, state)| {
++    btn == 1 && (state & shift_bits) != 0 && (state & ctrl_bits) != 0
++});
+```
+
+---
+
+### Known Open Issue — Lens occasionally "stuck" visible (2026-06-22)
+
+**Symptom:** After OCR completes, the lens window sometimes does not hide until the user toggles Shift.  
+**Root cause:** Not yet identified. Likely a race between the `last_capture` elapsed timer (which keeps the lens visible for `result_display_secs` after a capture) and `shift_held` going false before the display window expires.  Does not regress from `XGrabButton`.  
+**Workaround:** Toggle Shift to force the 16ms timer to re-evaluate `show_lens`.
