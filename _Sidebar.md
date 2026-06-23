@@ -35,6 +35,7 @@
 
 ### Development
 - [[grpc_and_effect]]
+- [[HUD-Effect-TS-Migration]]
 
 ### Prototypes reference
 - [[prototypes-reference]]
