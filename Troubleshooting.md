@@ -55,7 +55,9 @@ lenzu: could not spawn HUD (lenzu-hud or dev tree): No such file or directory
 This means `$APPDIR/usr/bin/lenzu-hud` wasn't found. Only occurs if running a broken AppImage build; v0.1.6+ fixes this.
 
 **Step 3 — check if a compositor is running:**
-Electron's `transparent: true` requires an X11 compositor (picom, compton, or a compositing WM like KDE/GNOME). Without it the HUD window appears as an opaque black rectangle. Start your compositor and relaunch Lenzu.
+Electron's `transparent: true` requires an X11 compositor. Without it the HUD window appears opaque black. Enable your compositor and relaunch Lenzu.
+
+> **Note:** Older Electron (36–41) had a ghost-pixel issue with xfwm4 compositing. Updating to Electron 42+ fixes it — no separate compositor (picom) needed.
 
 **Step 4 — check if Lenzu is running without `overlay_enabled`:**
 ```bash
