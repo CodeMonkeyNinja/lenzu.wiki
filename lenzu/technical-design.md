@@ -10,7 +10,7 @@
 
 | Layer | Technology |
 |---|---|
-| Lens window | GTK3 + Cairo + Pango (floating, RGBA, always-on-top) |
+| Lens window | GTK4 + Cairo + Pango (floating, RGBA, always-on-top) |
 | Screen capture | `x11rb` — X11 root window `GetImage` (ZPixmap) |
 | OCR / Translation | OpenRouter API → `google/gemini-2.0-flash-001` (multimodal JSON) |
 | HTTP client | `reqwest` (blocking) |
@@ -21,7 +21,7 @@
 ### Process architecture
 
 ```
-lenzu (GTK3 client)
+lenzu (GTK4 client)
   │
   │  Shift+Click → X11 capture → DBNet detect → refine_boxes → local OCR
   │    ├─ incremental: each box → manga-ocr-rs → MeCab furigana → HUD preview
@@ -158,13 +158,13 @@ This section outlines the key libraries used in the project:
      - Last updated: 2023-11-15 (v0.11.0)
      - GitHub: [psychon/x11rb](https://github.com/psychon/x11rb) (last commit 2024-02-19)
      - Status: **Actively maintained** (20 open issues, CI passing)
-   - [`gtk` 0.18 (gtk-rs)](https://crates.io/crates/gtk) (LGPL) - GTK3 bindings — **GTK3 only, GTK4 abandoned**
-     - Multi-monitor geometry: `gdk::Display::default()` + `gdk::Monitor` (GTK3 API)
-     - Status: Stable, actively maintained
-   - [`cairo-rs`](https://crates.io/crates/cairo-rs) (LGPL) - Surface rendering
-     - Last updated: 2024-01-28 (v0.18.3)
-     - GitHub: [gtk-rs/cairo-rs](https://github.com/gtk-rs/cairo-rs) (last commit 2024-03-10)
-     - Status: **Very active** (10 open issues, frequent releases)
+   - [`gtk4` 0.11](https://crates.io/crates/gtk4) (LGPL) - GTK4 bindings (gtk4-rs).
+      - Multi-monitor geometry: `x11rb::query_pointer()` + `x11rb::get_geometry()` (replaces removed `GdkScreen` API)
+      - GTK4 migration reference: [`GTK-Migrations.md`](GTK-Migrations)
+   - [`cairo-rs`](https://crates.io/crates/cairo-rs) (LGPL) - Surface rendering (2D drawing on `DrawingArea`)
+      - Last updated: 2025 (v0.22.x)
+      - GitHub: [gtk-rs/cairo-rs](https://github.com/gtk-rs/cairo-rs)
+      - Status: **Active**
 
 2. **Extension Crates Needed**:
    - `x11rb-xfixes` - Will extend x11rb for cursor capture
@@ -175,7 +175,7 @@ This section outlines the key libraries used in the project:
    - [`xcb`](https://crates.io/crates/xcb) (XCB bindings, actively maintained)
 
 4. **Window Management**:
-    - GTK3 (`gtk-rs` 0.18) — permanent choice. GTK4 was evaluated and abandoned (graphene/gobject dep complexity, API churn, prototype build failures). *(GTK4 migration reference consolidated at [`GTK-Migrations.md`](GTK-Migrations).)*
+    - GTK4 (`gtk4-rs` 0.11) — current active toolkit. X11 passive grabs (`x11rb`) replace GTK4's focus-gated event controllers for `override_redirect` windows. *(GTK4 migration reference consolidated at [`GTK-Migrations.md`](GTK-Migrations).)*
 
 5. **Optional Services**:
    - Google Cloud Vision/Azure Computer Vision via OAuth2

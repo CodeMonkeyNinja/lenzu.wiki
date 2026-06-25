@@ -2,9 +2,9 @@
 
 ## Current Status (2026-03-22, branch: `RemoteOCR`)
 
-- **Platform**: Linux-primary (X11, GTK3)
+- **Platform**: Linux-primary (X11, GTK4 — migrated from GTK3 June 2026)
 - **OCR/Translation**: OpenRouter API → Gemini 2.0 Flash (multimodal); returns structured JSON
-- **UI**: GTK3 floating lens window (Cairo + Pango), transparent RGBA
+- **UI**: GTK4 floating lens window (Cairo + Pango), transparent RGBA, with x11rb fallbacks for X11-specific features
 - **Capture**: X11 root window via `x11rb` (bypasses GPU-accelerated windows correctly)
 - **Overlay HUD**: Separate Electron process (`lenzu_server`) — transparent window, UDP IPC
 - **Interpreter**: MeCab morphological analysis for furigana/romaji (replaced kakasi); LLM for english translation
@@ -178,10 +178,10 @@ _Grayscale applies to all captures (local + remote); downscale applies only befo
 
 ## Technical Decisions
 
-### UI toolkit: GTK3 (final decision)
+### UI toolkit: GTK4 (migrated June 2026)
 
-- **Decision**: GTK3 (`gtk-rs` 0.18) — permanent choice, not a stepping stone to GTK4
-- **Rationale**: GTK4 was evaluated and abandoned — graphene/gobject dep complexity, API churn, prototype build failures. GTK3 provides everything needed and is simpler to build against. *(GTK4 migration reference consolidated at [`GTK-Migrations.md`](GTK-Migrations).)*
+- **Decision**: GTK4 (`gtk4-rs` 0.11) — migrated from GTK3 in June 2026
+- **Rationale**: Prototype GTK4 migration succeeded (`lenzu-prototypes` workspace). X11 passive grabs (`XGrabKey`/`XGrabButton` via x11rb) replace GTK4's focus-gated event controllers for `override_redirect` windows. Cairo `set_draw_func` on `DrawingArea` replaces GTK3's `connect_draw` signal. *(Full migration reference at [`GTK-Migrations.md`](GTK-Migrations).)*
 
 ### OCR Backend Selection
 
@@ -350,7 +350,7 @@ The AI runtime binary and model storage are private to lenzu. Lenzu does not sha
 2. Locate the release package:
    - If the script is extracted from a tarball, the package is in the same directory
    - Otherwise, download `lenzu-<latest>-linux-<arch>.tar.gz` from the GitHub releases API (no auth required for public releases) with a visible progress bar
-3. Check for required system libraries (`libgtk-3.so`, `libcairo.so`, `libpango-1.0.so`):
+3. Check for required system libraries (`libgtk-4.so`, `libcairo.so`, `libpango-1.0.so`):
    - These are provided by the user's desktop environment — any GNOME, XFCE, or KDE system will have them
    - If any are missing: print one friendly sentence (“Lenzu needs one system library. Please run the command below, then re-run this installer:”) followed by the exact `apt install` command. Exit cleanly. Do not try to install them automatically (that requires `sudo`).
 4. Extract the package to `~/.local/share/lenzu/`
@@ -396,7 +396,7 @@ The AI runtime binary and model storage are private to lenzu. Lenzu does not sha
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | HUD path resolution            | Thin shell wrapper at `~/.local/bin/lenzu` sets `LENZU_SERVER_PATH`; `lenzu-core` reads it at runtime                             | **Decided** — wrapper approach; no compile-time path baking   |
 | Electron bundling size         | (A) ship `node_modules/electron/dist/` as-is (~200 MB); (B) `electron-builder` AppImage (~120 MB)                                 | Option A first; Option B when Flatpak packaging begins        |
-| System library check           | Check `ldconfig -p` for GTK3/Cairo/Pango; if missing, print exact `sudo apt install libgtk-3-0 libcairo2 libpango-1.0-0` and exit | Debian-family only (`apt`); Fedora (`dnf`) is a future target |
+| System library check           | Check `ldconfig -p` for GTK4/Cairo/Pango; if missing, print exact `sudo apt install libgtk-4-0 libcairo2 libpango-1.0-0` and exit | Debian-family only (`apt`); Fedora (`dnf`) is a future target |
 | `run.sh` → `build.sh` refactor | keep `cargo build` inline in `run.sh` (fast dev loop) vs. call `build.sh --debug`                                                 | Keep inline; revisit when `build.sh` lands                    |
 | Model download progress        | `ollama pull` prints its own progress; wrap with a friendly preamble explaining the size                                          | Use ollama CLI directly, prepend message                      |
 
@@ -405,7 +405,7 @@ The AI runtime binary and model storage are private to lenzu. Lenzu does not sha
 ### Must-Have (Linux)
 
 - `tesseract-ocr` (>=5.0) with `jpn_vert` traineddata
-- `libgtk-3-dev` (GTK3 >=3.24 — **not GTK4**)
+- `libgtk-4-dev` (GTK4 >=4.14)
 - `pkg-config` and `build-essential`
 
 ### Optional / Legacy

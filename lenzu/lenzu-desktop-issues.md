@@ -96,13 +96,13 @@ tracking, and rendering from scratch.
 
 ---## 5. Architectural Decisions (from lenzu-prototypes docs)
 
-### GTK4 was evaluated and rejected
+### GTK4 migration completed (June 2026)
 
-> *"GTK4 was evaluated and abandoned — graphene/gobject dep complexity, API churn,
-> prototype build failures. GTK3 provides everything needed and is simpler to build
-> against."*
+> GTK4 migration is now complete. See [`GTK-Migrations.md`](GTK-Migrations) for the full
+> migration reference and workaround table.
 >
-> **Decision: GTK3 (`gtk-rs` 0.18) — permanent choice, not a stepping stone to GTK4**
+> **Decision: GTK4 (`gtk4-rs` 0.11) — migration completed successfully.** The prototype
+> workspace (`lenzu-prototypes`) validated the approach before porting the main crate.
 >
 > — `docs/planning.md`
 

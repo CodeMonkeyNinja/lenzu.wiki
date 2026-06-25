@@ -11,6 +11,7 @@
 ### Technical design
 - [[technical-design]]
 - [[technical-design.lens-window]]
+- [[GTK-Migrations]]
 - [[technical-design.OCR]]
 - [[technical-design.manga-ocr]]
 - [[technical-design.sarashina]]
