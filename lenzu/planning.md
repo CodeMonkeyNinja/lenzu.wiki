@@ -119,6 +119,7 @@ _Grayscale applies to all captures (local + remote); downscale applies only befo
    - Dictionary lookup (jmdict, etc.)
    - Copy-to-clipboard with furigana toggle
    - History of recognized text
+   - **TTS playback** ([#10](https://github.com/CodeMonkeyNinja/lenzu/issues/10)) — read recognized Japanese text aloud. Design decision (2026-09-14): neural TTS (VITS/StyleTTS2, Fish Audio) takes raw `TranslationResult.original` directly — internal text-to-phoneme handling means **no MeCab preprocessing for synthesis**. MeCab stays only for HUD furigana/romaji annotation. See `technical-design.md` §15.
 
 3. **Multi-monitor & HiDPI**
    - Detect all monitors and allow lens to span

@@ -630,3 +630,34 @@ All three companion crates are published on crates.io and used as dependencies:
 | `jp_detect` | 0.2.3 | DBNet scene text detection (4.7 MB ONNX model). Orientation-aware merging (tategaki never merges with yokogaki), graduated padding scale table, confidence scores, contour polygons. |
 | `manga-ocr-rs` | 0.1.3 | ViT-based manga OCR (140 MB ONNX models). Beam search (k=4), confidence scoring, early bailout on hallucination (16 tokens / 30% threshold), configurable max decode steps. |
 | `mecab-furigana-rs` | 0.1.0 | MeCab morphological analysis. Furigana annotation (`漢字[かんじ]`), romaji (Hepburn), word segmentation with POS tags. Cross-platform (Linux/macOS), `MECAB_DICT_DIR` env var support. |
+
+## 15. Text-to-Speech (TTS) — Issue #10
+
+Feature request [#10](https://github.com/CodeMonkeyNinja/lenzu/issues/10): read the recognized Japanese
+text (and optionally the translation) aloud after OCR. No TTS code, audio dependencies, or config fields
+exist yet — this section records the pre-implementation design decision so the eventual build is grounded
+(see Issue #10 comments for the same decision).
+
+### Input: raw text, not phonetics
+
+Neural TTS models (Fish Audio Nanami, VITS, StyleTTS2) accept raw Japanese text — kanji included — and
+perform their own internal text-to-phoneme conversion. The phonetic dictionary / reading lookup is part of
+the model's trained weights. **No MeCab, no kanji-to-hiragana preprocessing is required for synthesis.**
+
+- TTS input = `TranslationResult.original` (raw OCR text), the field already produced by every backend
+  tier (local manga-ocr, LLM, or remote).
+- MeCab's role in Lenzu stays purely **presentational**: furigana (`漢字[かんじ]`) + romaji annotation for
+  the HUD reader (`furigana.rs`, `furigana_html.rs`). That is a display concern, unrelated to speech
+  synthesis. Feeding MeCab readings into a neural TTS would be redundant work and could distort prosody.
+
+### Candidate engines
+
+| Path | Pros | Cons |
+|---|---|---|
+| Local ONNX VITS/StyleTTS2 via the existing `ort` runtime | On-device, private, no new runtime dep | Large models, GPU/CPU cost stacked on top of OCR |
+| Cloud API (Fish Audio, etc.) | Zero local compute | Network dependency, per-character cost, privacy tradeoff |
+
+### Config
+
+Opt-in only, per the issue: `tts_enabled: bool` in `lenzu_config.json` (default `false`). Audio playback
+via `rodio` in a background thread so OCR latency and the HUD render path are unaffected.
