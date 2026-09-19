@@ -657,7 +657,48 @@ the model's trained weights. **No MeCab, no kanji-to-hiragana preprocessing is r
 | Local ONNX VITS/StyleTTS2 via the existing `ort` runtime | On-device, private, no new runtime dep | Large models, GPU/CPU cost stacked on top of OCR |
 | Cloud API (Fish Audio, etc.) | Zero local compute | Network dependency, per-character cost, privacy tradeoff |
 
+### Playback routing: VLC telnet bridge to a remote Windows machine
+
+The Lenzu dev machine has no working internal speaker; the sound output target is a
+**Windows laptop over LAN**. Windows has no audiosrv-style protocol exposed to Linux
+(WASAPI/session RPC is local-only; RDP carries audio only inside a session), so
+PulseAudio/PipeWire network sinks are unavailable. **Decision (2026-09-19): VLC telnet
+bridge — audio packets literally cross the LAN.** No new software beyond VLC (already
+present) is installed on the Windows box.
+
+**Flow per capture:**
+
+```
+lenzu (Linux)
+  TTS synth (any candidate engine) → capture.wav
+  serve capture.wav over HTTP (tiny static file server — e.g. `cargo run` a
+    20-line Rust server over the scratch dir, whichever the implementation picks)
+  ── telnet (TCP 4212) ──►  VLC on Windows laptop
+      printf 'enqueue http://linux-ip:port/capture.wav\nplay\n' | nc laptop 4212
+```
+
+**Windows side (start once):**
+
+```
+vlc.exe --intf telnet --extraintf telnet --telnet-password foo
+```
+
+VLC's telnet interface makes playback **on-demand** — it sits idle (no dead air) and
+plays only when the `enqueue`/`play` command arrives. This is strictly better than
+pointing VLC at a continuous HTTP/UDP stream, which is live-radio semantics (buffers,
+repeats or stalls on silence) and not per-capture.
+
+**Why not the "text bridge" (text over UDP, synth on Windows)?** It was the earlier
+candidate, but Lenzu's owner chose VLC telnet instead. The requirement is **audio
+packets reach the laptop**. A text bridge only ships text to a Windows-side synthesis
+service (SAPI quality for Japanese is poor; Fish Audio needs an API key) and spends the
+Linux machine's TTS crates for nothing. VLC telnet keeps synthesis on Linux, installs
+nothing new on Windows, needs no key, and the audio genuinely crosses the LAN.
+
 ### Config
 
-Opt-in only, per the issue: `tts_enabled: bool` in `lenzu_config.json` (default `false`). Audio playback
-via `rodio` in a background thread so OCR latency and the HUD render path are unaffected.
+Opt-in only, per the issue: `tts_enabled: bool` in `lenzu_config.json` (default
+`false`). Playback fields decided at implementation: `tts_target` (Windows laptop
+IP:port of the VLC telnet interface) and `tts_http_dir` (scratch dir served for the
+WAV). Synthesis engine and HTTP server choice are the implementation's; audio playback
+goes through the VLC bridge so OCR latency and the HUD render path are unaffected.
